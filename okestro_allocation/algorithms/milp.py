@@ -2,20 +2,21 @@
 # Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
 """MILP(혼합 정수 계획법) 기반 배치 최적화 알고리즘.
 
-대기 중인 작업 묶음 전체를 한 번에 본다. 작업 j를 노드 n에 놓으면 1인 변수 x[j][n]으로
+대기 작업 묶음 전체를 대상으로 한다. 작업 j를 노드 n에 배치하는 경우 1의 값을 갖는 이진 변수 x[j][n]으로
+다음 모델을 구성하여 푼다.
 
-    최소화   L + β · Σ(통신 그룹이 같은 두 작업이 다른 노드에 놓이면 통신 비용) + M · (배치 못 한 작업 수)
-    제약     작업마다 노드 하나 이하            Σn x[j][n] ≤ 1
-             노드 자원 용량                     Σj 요청[j][r] · x[j][n] ≤ 여유[n][r]   (CPU, 메모리, AI반도체 수)
-             배치 조건                          노드 선택자·AI반도체 종류·장치 메모리를 못 맞추는 (j, n)은 x[j][n] = 0
-             L ≥ 노드 n의 AI반도체 1개당 작업 부하 = (기존 부하[n] + Σj 크기[j] · x[j][n]) / AI반도체 수[n]
+    최소화   L + β · Σ(동일 통신 그룹 작업 쌍이 서로 다른 노드에 배치될 때의 통신 비용) + M · (미배치 작업 수)
+    제약     작업별 배치 노드 수              Σn x[j][n] ≤ 1
+             노드 자원 용량                   Σj 요청[j][r] · x[j][n] ≤ 여유[n][r]   (CPU, 메모리, AI반도체 수)
+             배치 조건                        노드 선택자·AI반도체 종류·장치 메모리 조건을 충족하지 않는 (j, n)은 x[j][n] = 0
+             최대 부하                        L ≥ (기존 부하[n] + Σj 크기[j] · x[j][n]) / AI반도체 수[n]
 
-를 푼다. 작업 크기·통신 비용·장치 메모리 제한을 함께 반영해, 가장 바쁜 노드의 부하를 최소로 만든다.
-M은 (최대 부하 + 통신 비용)이 가질 수 있는 가장 큰 값보다 크게 잡아, 놓을 수 있는 작업은 반드시 놓게 한다.
+작업 크기, 통신 비용, 장치 메모리 제한을 함께 반영하여 최대 부하 노드의 AI반도체당 부하를 최소화한다.
+M은 최대 부하와 통신 비용 합의 상한보다 큰 값으로 설정하여, 배치 가능한 작업이 모두 배치되도록 한다.
 
-솔버는 Google OR-Tools(설치되어 있으면)를 쓰고, 없으면 같은 모델을 내장 분기한정법으로 푼다.
-최적해가 여러 개일 때 그 가운데 하나를 고르는 함수는 set_tie_break()로 넘길 수 있다(확장 지점).
-기본값은 없으며, 이때는 솔버가 준 최적해를 그대로 쓴다.
+풀이에는 Google OR-Tools를 사용하며, 미설치 환경에서는 동일 모델을 내장 분기한정법으로 푼다.
+최적해가 복수일 때 그중 하나를 선택하는 함수는 set_tie_break()로 등록할 수 있다(확장 지점).
+기본값은 없으며, 이 경우 솔버가 산출한 최적해를 그대로 사용한다.
 """
 import itertools
 import time
@@ -24,13 +25,13 @@ from ..model import Allocation
 
 KEY = "milp"
 NAME = "MILP 기반 배치 최적화"
-SUMMARY = "작업 크기·통신 비용·장치 메모리 제한을 반영한 혼합 정수 계획 모델을 풀어 묶음 전체를 한 번에 배치한다"
+SUMMARY = "작업 크기·통신 비용·장치 메모리 제한을 반영한 혼합 정수 계획 모델로 작업 묶음 전체의 배치를 결정한다"
 
-TOL = 1e-7     # 목적함수 값이 같다고 보는 허용 오차
+TOL = 1e-7     # 목적함수 값 비교 허용 오차
 
 
 def build(state, jobs, cfg):
-    """작업 묶음과 클러스터 상태로 모델 자료를 만든다."""
+    """작업 묶음과 클러스터 상태로부터 모델 데이터를 구성한다."""
     jobs = sorted(jobs, key=lambda j: j.queue_key)
     nodes = state.nodes
     feas = [[state.feasible(j, n)[0] for n in nodes] for j in jobs]
@@ -60,7 +61,7 @@ def evaluate(m, assign):
 
 
 def satisfies(m, assign):
-    """배치가 모델의 제약(배치 가능 노드, 노드 자원 용량)을 지키는가."""
+    """배치가 모델의 제약(배치 가능 노드, 노드 자원 용량)을 충족하는지 확인한다."""
     if len(assign) != len(m["jobs"]):
         return False
     used = [dict() for _ in m["nodes"]]
@@ -78,10 +79,10 @@ _HOOK = {"tie_break": None}
 
 
 def set_tie_break(fn):
-    """최적해가 여러 개일 때 하나를 고르는 함수를 등록한다(확장 지점). None이면 해제.
+    """최적해가 복수일 때 하나를 선택하는 함수를 등록한다(확장 지점). None을 지정하면 해제한다.
 
-    fn(model, assign) -> assign. 돌려준 배치가 제약을 어기거나 목적값이 최적값보다 크면 쓰지 않고
-    솔버가 준 배치를 그대로 쓴다. 이후 버전에서 공개할 예정인 기능이 이 자리에 들어갑니다.
+    fn(model, assign) -> assign. 반환된 배치가 제약을 위반하거나 목적값이 최적값보다 크면 적용하지 않고
+    솔버가 산출한 배치를 사용한다. 해당 기능은 이후 버전에서 공개할 예정이다.
     """
     _HOOK["tie_break"] = fn
 
@@ -90,12 +91,12 @@ def _ortools():
     try:
         from ortools.linear_solver import pywraplp
         return pywraplp
-    except Exception:                       # 설치되지 않았거나 불러오지 못함
+    except Exception:                       # 미설치 또는 로드 실패
         return None
 
 
 def solve_ortools(m):
-    """OR-Tools(SCIP, 없으면 CBC)로 모델을 풀어 최적해를 구한다."""
+    """OR-Tools(SCIP, 미지원 시 CBC)로 모델의 최적해를 구한다."""
     pywraplp = _ortools()
     if pywraplp is None:
         raise RuntimeError("OR-Tools 없음")
@@ -132,7 +133,7 @@ def solve_ortools(m):
         obj.append(m["beta"] * c * z)
     s.Minimize(sum(obj))
     params = pywraplp.MPSolverParameters()
-    params.SetDoubleParam(pywraplp.MPSolverParameters.RELATIVE_MIP_GAP, 0.0)      # 허용 오차 없이 최적해까지 푼다
+    params.SetDoubleParam(pywraplp.MPSolverParameters.RELATIVE_MIP_GAP, 0.0)      # 상대 최적성 간격 0까지 풀이
     if s.Solve(params) != pywraplp.Solver.OPTIMAL:
         raise RuntimeError("OR-Tools 풀이 실패")
     assign = [next((n for n in N if (j, n) in x and x[j, n].solution_value() > 0.5), None) for j in J]
@@ -140,7 +141,7 @@ def solve_ortools(m):
 
 
 def solve_builtin(m):
-    """내장 분기한정법: 작업을 차례로 노드(또는 미배치)에 놓아 보며 하한으로 가지를 친다. 작은 묶음에서 최적해를 준다."""
+    """내장 분기한정법: 작업을 순서대로 노드 또는 미배치에 할당하며 하한을 이용해 분기를 제거한다. 소규모 묶음의 최적해를 구한다."""
     J, N = len(m["jobs"]), len(m["nodes"])
     free = [dict(f) for f in m["free"]]
     loads = list(m["base"])
@@ -148,7 +149,7 @@ def solve_builtin(m):
     best = {"val": float("inf"), "assign": None}
 
     def rec(j, un):
-        bound = max((loads[n] / m["acc"][n] for n in range(N)), default=0.0) + m["M"] * un   # 남은 작업을 어떻게 놓아도 이보다 작아지지 않는다
+        bound = max((loads[n] / m["acc"][n] for n in range(N)), default=0.0) + m["M"] * un   # 남은 작업의 배치와 무관한 목적값 하한
         if bound >= best["val"] - TOL:
             return
         if j == J:
@@ -176,7 +177,7 @@ def solve_builtin(m):
 
 
 def solve(m, solver="auto"):
-    """모델을 푼다. solver: auto(OR-Tools, 없으면 내장), ortools, builtin. 등록된 동점 해 정리 함수가 있으면 적용한다."""
+    """모델을 푼다. solver: auto(OR-Tools 우선, 미설치 시 내장), ortools, builtin. 동점 해 선택 함수가 등록되어 있으면 적용한다."""
     if solver not in ("auto", "ortools", "builtin"):
         raise ValueError(f"알 수 없는 solver: {solver}")
     if solver == "builtin":

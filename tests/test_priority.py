@@ -47,7 +47,7 @@ def test_respects_non_preemptible_jobs():
 
 
 def test_only_jobs_holding_the_missing_resource_are_preempted():
-    # GPU가 모자라므로 GPU를 쓰지 않는 작업은 건드리지 않는다
+    # GPU가 부족하므로 GPU를 사용하지 않는 작업은 선점하지 않는다
     running = [gpu_job("cpu-only", gpus=0, cpu=4, priority=1, order=2, node="a"),
                gpu_job("gpu-user", gpus=4, priority=2, order=1, node="a")]
     out = run([gpu_node("a", count=4)], [gpu_job("new", gpus=2, priority=10)], running)

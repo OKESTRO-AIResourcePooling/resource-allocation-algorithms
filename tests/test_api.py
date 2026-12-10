@@ -22,11 +22,11 @@ def test_registry():
 def test_example_results():
     nodes, running, jobs, cfg = load(EXAMPLE)
     res = {k: oa.allocate(k, copy.deepcopy(nodes), copy.deepcopy(jobs), copy.deepcopy(running), cfg) for k in oa.BY_KEY}
-    # 활용률 최대화·MILP: urgent-eval(GPU 4개, 장치 메모리 40GiB)은 놓을 자리가 없어 대기
+    # 활용률 최대화·MILP: urgent-eval(GPU 4개, 장치 메모리 40GiB)은 배치 가능한 노드가 없어 대기한다
     assert [j.name for j, _ in res["util"].pending] == ["urgent-eval"]
     assert [j.name for j, _ in res["milp"].pending] == ["urgent-eval"]
     assert res["milp"].meta["comm_cost"] == 0
-    # 우선순위 선점: urgent-eval이 먼저 놓이고, 낮은 우선순위의 batch-old가 선점된다
+    # 우선순위 선점: urgent-eval이 우선 배치되고, 하위 우선순위의 batch-old가 선점된다
     pr = res["priority"]
     assert pr.node_of("urgent-eval") == "gpu-a" and not pr.pending
     assert [v.name for v, _, _ in pr.preemptions] == ["batch-old"]

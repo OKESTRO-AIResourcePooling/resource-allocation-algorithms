@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
-"""JSON 입력 읽기. 형식은 examples/cluster.json 참고."""
+"""JSON 입력 처리. 입력 형식은 examples/cluster.json을 참고한다."""
 import json
 
 from .model import Accelerator, Job, Node

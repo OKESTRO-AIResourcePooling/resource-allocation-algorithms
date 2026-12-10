@@ -19,7 +19,7 @@ def test_score_formula():
 
 
 def test_prefers_the_node_that_becomes_fullest():
-    # 이미 쓰이는 노드를 먼저 채워 빈 노드를 남긴다
+    # 사용 중인 노드를 우선 채워 유휴 노드를 확보한다
     nodes = [gpu_node("a"), gpu_node("b")]
     out = run(nodes, [gpu_job("new", gpus=2)], running=[gpu_job("r", gpus=4, node="b")])
     assert out.node_of("new") == "b"
@@ -40,7 +40,7 @@ def test_queue_order_and_packing():
 
 
 def test_weights_change_the_choice():
-    # a: GPU가 더 차고, b: CPU가 더 찬다
+    # a는 GPU 사용률, b는 CPU 사용률이 더 높아진다
     nodes = [gpu_node("a", count=2, cpu=100), gpu_node("b", count=8, cpu=10)]
     job = lambda: gpu_job("j", gpus=1, cpu=5, memory=0)
     assert run(nodes, [job()]).node_of("j") == "a"

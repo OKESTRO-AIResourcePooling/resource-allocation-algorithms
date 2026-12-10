@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: LGPL-3.0-or-later
 # Copyright (C) 2025-2026 OKESTRO AGI Co., Ltd. (오케스트로 AGI 주식회사)
-"""MILP 동점 해 정리 확장 지점 (set_tie_break)."""
+"""MILP 동점 해 선택 확장 지점 (set_tie_break)."""
 import pytest
 
 from okestro_allocation import ClusterState
@@ -36,7 +36,7 @@ def test_equal_objective_alternative_is_used():
 def test_worse_alternative_is_ignored():
     nodes = [gpu_node("a", count=4), gpu_node("b", count=4)]
     m = milp.build(ClusterState(nodes, [gpu_job("r", size=8, node="a")]), [gpu_job("j", size=2)], {})
-    milp.set_tie_break(lambda model, assign: [0])          # 이미 바쁜 a로 옮기면 목적값이 커진다
+    milp.set_tie_break(lambda model, assign: [0])          # 부하가 높은 a로 이동하면 목적값이 증가한다
     assert milp.solve(m, "builtin")[0] == [1]
 
 

@@ -9,12 +9,12 @@ __all__ = ["Accelerator", "Allocation", "ClusterState", "Job", "Node", "ALGORITH
 
 
 def allocate(algorithm, nodes, jobs, running=None, config=None):
-    """알고리즘 하나로 작업들을 배치한다.
+    """지정한 알고리즘으로 작업을 배치한다.
 
     algorithm: "util" | "milp" | "priority"
-    nodes: Node 목록, jobs: 배치할 Job 목록, running: 이미 실행 중인 Job 목록(node가 채워져 있어야 한다)
+    nodes: Node 목록, jobs: 배치 대상 Job 목록, running: 실행 중인 Job 목록(node 값 필수)
     config: {"weights": {...}, "milp": {"commWeight": β, "solver": "auto|ortools|builtin"}}
-    돌려준 Allocation에 배치·선점·대기 결과와 결정 근거가 들어 있다. 입력 Job의 node 값은 결과에 맞게 바뀐다.
+    반환되는 Allocation은 배치·선점·대기 결과와 결정 근거를 포함한다. 입력 Job의 node 값은 결과에 따라 갱신된다.
     """
     from .algorithms import get
     state = ClusterState(nodes, running)

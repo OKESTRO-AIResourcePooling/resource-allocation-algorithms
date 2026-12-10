@@ -17,7 +17,7 @@ def model(nodes, jobs, running=None, cfg=None):
 
 
 def brute_force_optimum(m):
-    """모든 배치를 늘어놓아 제약을 지키는 배치의 최소 목적값을 구한다 (작은 묶음 확인용)."""
+    """전수 탐색으로 제약을 충족하는 배치의 최소 목적값을 구한다(소규모 묶음 검증용)."""
     choices = [list(range(len(m["nodes"]))) + [None]] * len(m["jobs"])
     return min(milp.evaluate(m, list(a))["objective"] for a in itertools.product(*choices) if milp.satisfies(m, list(a)))
 
@@ -52,7 +52,7 @@ def test_communication_cost_keeps_a_group_together():
     out = milp.allocate(ClusterState(nodes), jobs, {"milp": {"solver": "builtin"}})
     assert out.node_of("w0") == out.node_of("w1")
     assert out.meta["comm_cost"] == 0
-    # 통신 가중치를 0으로 두면 부하를 나누는 쪽이 낫다
+    # 통신 가중치가 0이면 부하 분산 배치가 유리하다
     jobs = [gpu_job("w0", size=1, comm_group="g", comm_cost=5, order=1), gpu_job("w1", size=1, comm_group="g", comm_cost=5, order=2)]
     out = milp.allocate(ClusterState(nodes), jobs, {"milp": {"solver": "builtin", "commWeight": 0}})
     assert out.node_of("w0") != out.node_of("w1")
@@ -65,7 +65,7 @@ def test_device_memory_limit_excludes_small_gpus():
 
 
 def test_places_as_many_jobs_as_possible():
-    # 4개짜리 하나를 놓으면 2개짜리 둘을 못 놓는다 → 둘을 놓는 쪽
+    # GPU 4개 작업을 배치하면 GPU 2개 작업 두 개를 배치할 수 없으므로 후자를 선택한다
     nodes = [gpu_node("a", count=4)]
     jobs = [gpu_job("big", gpus=4, order=1), gpu_job("s0", gpus=2, order=2), gpu_job("s1", gpus=2, order=3)]
     out = milp.allocate(ClusterState(nodes), jobs, {"milp": {"solver": "builtin"}})

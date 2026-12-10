@@ -14,6 +14,8 @@
 M은 (최대 부하 + 통신 비용)이 가질 수 있는 가장 큰 값보다 크게 잡아, 놓을 수 있는 작업은 반드시 놓게 한다.
 
 솔버는 Google OR-Tools(설치되어 있으면)를 쓰고, 없으면 같은 모델을 내장 분기한정법으로 푼다.
+최적해가 여러 개일 때 그 가운데 하나를 고르는 함수는 set_tie_break()로 넘길 수 있다(확장 지점).
+기본값은 없으며, 이때는 솔버가 준 최적해를 그대로 쓴다.
 """
 import itertools
 import time
@@ -70,6 +72,18 @@ def satisfies(m, assign):
         for k, v in m["jobs"][j].requests.items():
             used[n][k] = used[n].get(k, 0) + v
     return all(v <= m["free"][n].get(k, 0) + TOL for n, u in enumerate(used) for k, v in u.items())
+
+
+_HOOK = {"tie_break": None}
+
+
+def set_tie_break(fn):
+    """최적해가 여러 개일 때 하나를 고르는 함수를 등록한다(확장 지점). None이면 해제.
+
+    fn(model, assign) -> assign. 돌려준 배치가 제약을 어기거나 목적값이 최적값보다 크면 쓰지 않고
+    솔버가 준 배치를 그대로 쓴다. 이후 버전에서 공개할 예정인 기능이 이 자리에 들어갑니다.
+    """
+    _HOOK["tie_break"] = fn
 
 
 def _ortools():
@@ -162,7 +176,7 @@ def solve_builtin(m):
 
 
 def solve(m, solver="auto"):
-    """모델을 푼다. solver: auto(OR-Tools, 없으면 내장), ortools, builtin."""
+    """모델을 푼다. solver: auto(OR-Tools, 없으면 내장), ortools, builtin. 등록된 동점 해 정리 함수가 있으면 적용한다."""
     if solver not in ("auto", "ortools", "builtin"):
         raise ValueError(f"알 수 없는 solver: {solver}")
     if solver == "builtin":
@@ -174,6 +188,12 @@ def solve(m, solver="auto"):
             if solver == "ortools":
                 raise
             assign, name = solve_builtin(m)
+    fn = _HOOK["tie_break"]
+    if fn is not None:
+        best = evaluate(m, assign)["objective"]
+        alt = fn(m, list(assign))
+        if alt is not None and satisfies(m, alt) and evaluate(m, alt)["objective"] <= best + TOL:
+            assign = list(alt)
     return assign, name
 
 

@@ -1,0 +1,32 @@
+{
+  "nodes": [
+    {"name": "gpu-a", "cpu": 64, "memory": 512,
+     "accelerators": [{"resource": "nvidia.com/gpu", "count": 8, "kind": "GPU", "memory_gib": 80}]},
+    {"name": "gpu-b", "cpu": 64, "memory": 512,
+     "accelerators": [{"resource": "nvidia.com/gpu", "count": 4, "kind": "GPU", "memory_gib": 24}]},
+    {"name": "npu-a", "cpu": 32, "memory": 256,
+     "accelerators": [{"resource": "rebellions.ai/ATOM", "count": 4, "kind": "NPU", "memory_gib": 16}]}
+  ],
+  "running": [
+    {"name": "batch-old", "node": "gpu-a", "priority": 100, "order": 1, "size": 4,
+     "requests": {"cpu": 16, "memory": 128, "nvidia.com/gpu": 4}},
+    {"name": "npu-serve", "node": "npu-a", "priority": 500, "order": 2, "size": 2,
+     "requests": {"cpu": 8, "memory": 32, "rebellions.ai/ATOM": 2}}
+  ],
+  "jobs": [
+    {"name": "llm-train-0", "order": 3, "priority": 300, "size": 4, "gpu_memory_gib": 40, "comm_group": "llm", "comm_cost": 2,
+     "requests": {"cpu": 8, "memory": 64, "nvidia.com/gpu": 2}},
+    {"name": "llm-train-1", "order": 4, "priority": 300, "size": 4, "gpu_memory_gib": 40, "comm_group": "llm", "comm_cost": 2,
+     "requests": {"cpu": 8, "memory": 64, "nvidia.com/gpu": 2}},
+    {"name": "vision-ft", "order": 5, "priority": 200, "size": 2,
+     "requests": {"cpu": 8, "memory": 32, "nvidia.com/gpu": 2}},
+    {"name": "npu-infer", "order": 6, "priority": 200, "size": 1,
+     "requests": {"cpu": 4, "memory": 16, "rebellions.ai/ATOM": 1}},
+    {"name": "urgent-eval", "order": 7, "priority": 1000, "size": 2, "gpu_memory_gib": 40,
+     "requests": {"cpu": 8, "memory": 64, "nvidia.com/gpu": 4}}
+  ],
+  "config": {
+    "weights": {"accelerator": 0.6, "cpu": 0.2, "memory": 0.2},
+    "milp": {"commWeight": 1.0, "solver": "auto"}
+  }
+}

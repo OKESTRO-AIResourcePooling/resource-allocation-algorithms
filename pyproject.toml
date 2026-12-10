@@ -25,6 +25,9 @@ milp = ["ortools>=9.8"]
 [project.urls]
 Homepage = "https://github.com/OKESTRO-AIResourcePooling/resource-allocation-algorithms"
 
+[project.scripts]
+okestro-allocate = "okestro_allocation.__main__:main"
+
 [tool.setuptools.packages.find]
 include = ["okestro_allocation*"]
 

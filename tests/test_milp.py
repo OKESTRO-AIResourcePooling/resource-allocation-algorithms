@@ -9,6 +9,9 @@ from okestro_allocation import ClusterState, Job
 from okestro_allocation.algorithms import milp
 from conftest import GPU, gpu_job, gpu_node, npu_node
 
+HAS_ORTOOLS = milp._ortools() is not None
+
+
 def model(nodes, jobs, running=None, cfg=None):
     return milp.build(ClusterState(nodes, running), jobs, cfg or {})
 
@@ -84,3 +87,25 @@ def test_builtin_solver_reaches_the_optimum(seed):
     assign, _ = milp.solve(m, "builtin")
     assert milp.satisfies(m, assign)
     assert milp.evaluate(m, assign)["objective"] == pytest.approx(brute_force_optimum(m))
+
+
+@pytest.mark.skipif(not HAS_ORTOOLS, reason="OR-Tools 없음")
+@pytest.mark.parametrize("seed", range(40))
+def test_ortools_and_builtin_agree_on_the_optimum(seed):
+    nodes, jobs, running = random_instance(random.Random(seed))
+    m = model(nodes, jobs, running)
+    a1, name = milp.solve(m, "ortools")
+    a2, _ = milp.solve(m, "builtin")
+    assert name.startswith("Google OR-Tools")
+    assert milp.satisfies(m, a1)
+    assert milp.evaluate(m, a1)["objective"] == pytest.approx(milp.evaluate(m, a2)["objective"], abs=1e-6)
+
+
+def test_auto_falls_back_to_builtin(monkeypatch):
+    monkeypatch.setattr(milp, "_ortools", lambda: None)
+    m = model([gpu_node("a")], [gpu_job("j")])
+    assert milp.solve(m, "auto")[1] == "내장 분기한정법"
+    with pytest.raises(RuntimeError):
+        milp.solve(m, "ortools")
+    with pytest.raises(ValueError):
+        milp.solve(m, "nope")

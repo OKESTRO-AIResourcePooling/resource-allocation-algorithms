@@ -13,7 +13,7 @@
 를 푼다. 작업 크기·통신 비용·장치 메모리 제한을 함께 반영해, 가장 바쁜 노드의 부하를 최소로 만든다.
 M은 (최대 부하 + 통신 비용)이 가질 수 있는 가장 큰 값보다 크게 잡아, 놓을 수 있는 작업은 반드시 놓게 한다.
 
-모델은 내장 분기한정법으로 푼다.
+솔버는 Google OR-Tools(설치되어 있으면)를 쓰고, 없으면 같은 모델을 내장 분기한정법으로 푼다.
 """
 import itertools
 import time
@@ -72,6 +72,59 @@ def satisfies(m, assign):
     return all(v <= m["free"][n].get(k, 0) + TOL for n, u in enumerate(used) for k, v in u.items())
 
 
+def _ortools():
+    try:
+        from ortools.linear_solver import pywraplp
+        return pywraplp
+    except Exception:                       # 설치되지 않았거나 불러오지 못함
+        return None
+
+
+def solve_ortools(m):
+    """OR-Tools(SCIP, 없으면 CBC)로 모델을 풀어 최적해를 구한다."""
+    pywraplp = _ortools()
+    if pywraplp is None:
+        raise RuntimeError("OR-Tools 없음")
+    s = backend = None
+    for backend in ("SCIP", "CBC"):
+        s = pywraplp.Solver.CreateSolver(backend)
+        if s:
+            break
+    if not s:
+        raise RuntimeError("OR-Tools 솔버 백엔드 없음")
+    J, N = range(len(m["jobs"])), range(len(m["nodes"]))
+    x = {(j, n): s.BoolVar(f"x_{j}_{n}") for j in J for n in N if m["feas"][j][n]}
+    L = s.NumVar(0, s.infinity(), "L")
+    obj = [L]
+    for j in J:
+        row = [x[j, n] for n in N if (j, n) in x]
+        if row:
+            s.Add(sum(row) <= 1)
+            obj.append(m["M"] * (1 - sum(row)))
+        else:
+            obj.append(m["M"])
+    for n in N:
+        for k in m["res"]:
+            terms = [m["jobs"][j].requests.get(k, 0) * x[j, n] for j in J if (j, n) in x and m["jobs"][j].requests.get(k, 0)]
+            if terms:
+                s.Add(sum(terms) <= m["free"][n].get(k, 0))
+        s.Add(L * m["acc"][n] >= m["base"][n] + sum(m["jobs"][j].size * x[j, n] for j in J if (j, n) in x))
+    for a, b, c in m["pairs"]:
+        z = s.NumVar(0, 1, f"z_{a}_{b}")
+        for n in N:
+            xa, xb = x.get((a, n), 0), x.get((b, n), 0)
+            s.Add(z >= xa - xb)
+            s.Add(z >= xb - xa)
+        obj.append(m["beta"] * c * z)
+    s.Minimize(sum(obj))
+    params = pywraplp.MPSolverParameters()
+    params.SetDoubleParam(pywraplp.MPSolverParameters.RELATIVE_MIP_GAP, 0.0)      # 허용 오차 없이 최적해까지 푼다
+    if s.Solve(params) != pywraplp.Solver.OPTIMAL:
+        raise RuntimeError("OR-Tools 풀이 실패")
+    assign = [next((n for n in N if (j, n) in x and x[j, n].solution_value() > 0.5), None) for j in J]
+    return assign, f"Google OR-Tools ({backend})"
+
+
 def solve_builtin(m):
     """내장 분기한정법: 작업을 차례로 노드(또는 미배치)에 놓아 보며 하한으로 가지를 친다. 작은 묶음에서 최적해를 준다."""
     J, N = len(m["jobs"]), len(m["nodes"])
@@ -109,10 +162,19 @@ def solve_builtin(m):
 
 
 def solve(m, solver="auto"):
-    """모델을 푼다. solver: auto, builtin."""
-    if solver not in ("auto", "builtin"):
+    """모델을 푼다. solver: auto(OR-Tools, 없으면 내장), ortools, builtin."""
+    if solver not in ("auto", "ortools", "builtin"):
         raise ValueError(f"알 수 없는 solver: {solver}")
-    return solve_builtin(m)
+    if solver == "builtin":
+        assign, name = solve_builtin(m)
+    else:
+        try:
+            assign, name = solve_ortools(m)
+        except Exception:
+            if solver == "ortools":
+                raise
+            assign, name = solve_builtin(m)
+    return assign, name
 
 
 def allocate(state, jobs, cfg):

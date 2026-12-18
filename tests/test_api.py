@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 
 import pytest
 
@@ -50,3 +51,33 @@ def test_unknown_job_field_is_rejected(tmp_path):
     p.write_text(json.dumps({"nodes": [], "jobs": [{"name": "j", "requests": {}, "gpus": 1}]}))
     with pytest.raises(ValueError):
         load(str(p))
+
+
+def _write(tmp_path, data):
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps(data))
+    return str(p)
+
+
+NODE = {"name": "n1", "cpu": 8, "memory": 32, "accelerators": [{"resource": "nvidia.com/gpu", "count": 2}]}
+
+
+@pytest.mark.parametrize("data, needle", [
+    ({"nodes": [NODE, NODE]}, "노드 이름이 중복"),
+    ({"nodes": [NODE], "running": [{"name": "a", "requests": {}, "node": "n1"}],
+      "jobs": [{"name": "a", "requests": {}}]}, "작업 이름이 중복"),
+    ({"nodes": [NODE], "jobs": [{"name": "j", "requests": {"cpu": -1}}]}, "요구량이 음수"),
+    ({"nodes": [dict(NODE, memory=-4)]}, "memory 용량이 음수"),
+    ({"nodes": [dict(NODE, accelerators=[{"resource": "nvidia.com/gpu", "count": -1}])]}, "개수가 음수"),
+    ({"nodes": [NODE], "running": [{"name": "r", "requests": {}, "node": "n9"}]}, "존재하지 않는 노드 'n9'"),
+    ({"nodes": [NODE], "running": [{"name": "r", "requests": {}}]}, "배치 노드(node)가 없다"),
+])
+def test_invalid_input_is_rejected_with_reason(tmp_path, data, needle):
+    with pytest.raises(ValueError, match=re.escape(needle)):
+        load(_write(tmp_path, data))
+
+
+def test_zero_requests_and_capacity_are_accepted(tmp_path):
+    nodes, running, jobs, _ = load(_write(tmp_path, {
+        "nodes": [dict(NODE, cpu=0)], "jobs": [{"name": "j", "requests": {"cpu": 0}}]}))
+    assert nodes[0].cpu == 0 and jobs[0].requests == {"cpu": 0.0}

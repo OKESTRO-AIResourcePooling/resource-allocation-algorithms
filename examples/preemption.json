@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {"name": "gpu-a", "cpu": 64, "memory": 512,
+     "accelerators": [{"resource": "nvidia.com/gpu", "count": 8, "kind": "GPU", "memory_gib": 80}]},
+    {"name": "gpu-b", "cpu": 64, "memory": 512,
+     "accelerators": [{"resource": "nvidia.com/gpu", "count": 8, "kind": "GPU", "memory_gib": 80}]}
+  ],
+  "running": [
+    {"name": "chat-serve", "node": "gpu-a", "priority": 500, "order": 1, "size": 4,
+     "requests": {"cpu": 16, "memory": 128, "nvidia.com/gpu": 4}},
+    {"name": "batch-0", "node": "gpu-a", "priority": 100, "order": 2, "size": 2,
+     "requests": {"cpu": 8, "memory": 64, "nvidia.com/gpu": 2}},
+    {"name": "batch-1", "node": "gpu-a", "priority": 100, "order": 5, "size": 2,
+     "requests": {"cpu": 8, "memory": 64, "nvidia.com/gpu": 2}},
+    {"name": "data-export", "node": "gpu-b", "priority": 50, "order": 3, "size": 4, "preemptible": false,
+     "requests": {"cpu": 16, "memory": 128, "nvidia.com/gpu": 4}},
+    {"name": "vision-train", "node": "gpu-b", "priority": 200, "order": 4, "size": 4,
+     "requests": {"cpu": 16, "memory": 128, "nvidia.com/gpu": 4}}
+  ],
+  "jobs": [
+    {"name": "nightly-eval", "order": 6, "priority": 100, "size": 1,
+     "requests": {"cpu": 4, "memory": 32, "nvidia.com/gpu": 1}},
+    {"name": "llm-train", "order": 7, "priority": 300, "size": 4,
+     "requests": {"cpu": 16, "memory": 128, "nvidia.com/gpu": 4}},
+    {"name": "urgent-tune", "order": 8, "priority": 800, "size": 2,
+     "requests": {"cpu": 8, "memory": 64, "nvidia.com/gpu": 2}}
+  ]
+}

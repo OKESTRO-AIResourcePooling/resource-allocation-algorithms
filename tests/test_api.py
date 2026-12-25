@@ -12,6 +12,7 @@ from okestro_allocation.__main__ import main
 from okestro_allocation.io import load
 
 EXAMPLE = os.path.join(os.path.dirname(__file__), os.pardir, "examples", "cluster.json")
+PREEMPTION = os.path.join(os.path.dirname(EXAMPLE), "preemption.json")
 
 
 def test_registry():
@@ -31,6 +32,24 @@ def test_example_results():
     pr = res["priority"]
     assert pr.node_of("urgent-eval") == "gpu-a" and not pr.pending
     assert [v.name for v, _, _ in pr.preemptions] == ["batch-old"]
+
+
+def test_preemption_example():
+    nodes, running, jobs, cfg = load(PREEMPTION)
+    out = oa.allocate("priority", nodes, jobs, running, cfg)
+    # 제출 순서와 무관하게 우선순위 순으로 처리한다
+    assert [(j.name, n) for j, n, _ in out.placements] == [("urgent-tune", "gpu-a"), ("llm-train", "gpu-b")]
+    # batch-1은 동일 우선순위의 batch-0보다 늦게 제출되었고, data-export는 우선순위가 가장 낮으나 선점 불가이다
+    assert [(v.name, by.name) for v, by, _ in out.preemptions] == [("batch-1", "urgent-tune"), ("vision-train", "llm-train")]
+    # 실행 중 작업과 우선순위가 같은 작업은 선점하지 않고 대기한다
+    assert [j.name for j, _ in out.pending] == ["nightly-eval"]
+
+
+@pytest.mark.parametrize("key", ["util", "milp"])
+def test_preemption_example_without_preemption(key):
+    nodes, running, jobs, cfg = load(PREEMPTION)
+    out = oa.allocate(key, nodes, jobs, running, cfg)
+    assert not out.placements and not out.preemptions and len(out.pending) == 3
 
 
 def test_cli_text(capsys):

@@ -140,6 +140,27 @@ python -m okestro_allocation examples/cluster.json -a priority --json    # 단�
   batch-old        선점됨 (llm-train-0, 우선순위 100 < 300)
 ```
 
+[examples/preemption.json](examples/preemption.json)은 모든 AI반도체가 사용 중인 노드 2개에 작업 3개가 제출된 상황을 다룬다.
+활용률 최대화와 MILP 알고리즘에서는 세 작업이 모두 대기하며, 우선순위 기반 선점 알고리즘의 결과는 다음과 같다.
+
+```bash
+python -m okestro_allocation examples/preemption.json -a priority
+```
+
+```text
+[priority] 우선순위 기반 선점
+  urgent-tune      -> gpu-a      낮은 우선순위 작업 선점  (선점 batch-1(우선순위 100))
+  llm-train        -> gpu-b      낮은 우선순위 작업 선점  (선점 vision-train(우선순위 200))
+  batch-1          선점됨 (urgent-tune, 우선순위 100 < 800)
+  vision-train     선점됨 (llm-train, 우선순위 200 < 300)
+  nightly-eval     대기: 자원 부족, 선점 가능한 하위 우선순위 작업 없음 (우선순위 100)
+```
+
+- `urgent-tune`은 가장 늦게 제출되었으나 우선순위가 가장 높으므로 먼저 처리된다.
+- `batch-0`과 `batch-1`은 우선순위가 같으므로 더 늦게 제출된 `batch-1`이 선점된다.
+- `data-export`는 우선순위가 가장 낮으나 `preemptible`이 `false`이므로 선점되지 않는다.
+- `nightly-eval`은 실행 중인 `batch-0`과 우선순위가 같으므로 선점하지 않고 대기한다.
+
 작업 입력 항목은 다음과 같다. 자원 수량의 단위는 사용자가 정의한다(예제는 CPU 코어 수, 메모리 GiB, AI반도체 개수를 사용).
 
 | 항목 | 설명 |
